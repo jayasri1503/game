@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>VR Self-Defense Training: Empower Her Safety</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Arial', 'Segoe UI', sans-serif;
+        }
+        /* Optional overlay for instructions (non-VR but visible on screen) */
+        .instruction-panel {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 12px 20px;
+            border-radius: 30px;
+            backdrop-filter: blur(5px);
+            pointer-events: none;
+            z-index: 10;
+            font-size: 14px;
+            font-weight: bold;
+            border-left: 5px solid #ff3366;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+            font-family: monospace;
+        }
+        .instruction-panel h3 {
+            margin: 0 0 5px;
+            font-size: 16px;
+        }
+        .instruction-panel p {
+            margin: 0;
+            font-size: 12px;
+        }
+        @media (max-width: 600px) {
+            .instruction-panel { font-size: 10px; padding: 8px 12px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="instruction-panel">
+        <h3>⚡ VR SELF-DEFENSE TRAINING ⚡</h3>
+        <p>👊 Look at the attacker → Gaze to target → Attack animation triggers defense skill.<br>
+        🎯 Defend successfully 3 times to win. Stay strong, stay safe!</p>
+    </div>
+
+    <!-- Import A-Frame and additional components -->
+    <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+    <!-- A-Frame extras for better interaction -->
+    <script src="https://cdn.jsdelivr.net/npm/aframe-extras@7.0.0/dist/aframe-extras.min.js"></script>
+    <!-- tween.js for smooth animations -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tween.js/21.0.0/tween.umd.js"></script>
+
+    <script>
+        // Custom component: gaze defender - detects gaze intersection with attacker and triggers defense response
+        AFRAME.registerComponent('gaze-defender', {
+            schema: {
+                targetSelector: { type: 'string', default: '#attacker' },
+                attackMessage: { type: 'string', default: 'ATTACK!' }
+            },
+            init: function() {
+                this.intersected = false;
+                this.cooldown = false;
+                this.defenseCount = 0;
+                this.totalNeeded = 3;
+                this.attackerEl = document.querySelector(this.data.targetSelector);
+                this.cameraEl = this.el;
+                
+                // UI elements to show defense count & status
+                this.createStatusUI();
+                
+                // Event listeners for gaze intersection via raycaster
+                this.onRaycasterIntersected = this.onIntersect.bind(this);
+                this.onRaycasterCleared = this.onClear.bind(this);
+                
+                this.el.addEventListener('raycaster-intersected', this.onRaycasterIntersected);
+                this.el.addEventListener('raycaster-intersected-cleared', this.onRaycasterCleared);
+                
+                // Also listen to custom attack animation events
+                if (this.attackerEl) {
+                    this.attackerEl.addEventListener('attack-ready', () => {
+                        if (!this.cooldown && this.attackerEl.components['attacker-behavior'] && this.attackerEl.components['attacker-behavior'].isAttacking) {
+                            // flash warning
+                            this.showWarning('⚠️ DEFEND NOW! ⚠️');
+                        }
+                    });
+                }
+            },
+            createStatusUI: function() {
+                // Create a floating score panel in 3D space (attached to camera but not blocking view)
+                const statusDiv = document.createElement('div');
+                statusDiv.id = 'defense-status';
+                statusDiv.style.position = 'fixed';
+                statusDiv.style.top = '20px';
+                statusDiv.style.right = '20px';
+                statusDiv.style.backgroundColor = 'rgba(0,0,0,0.8)';
+                statusDiv.style.color = '#ffcc00';
+                statusDiv.style.padding = '12px 24px';
+                statusDiv.style.borderRadius = '40px';
+                statusDiv.style.fontFamily = 'monospace';
+                statusDiv.style.fontWeight = 'bold';
+                statusDiv.style.fontSize = '20px';
+                statusDiv.style.border = '2px solid #ff3366';
+                statusDiv.style.backdropFilter = 'blur(4px)';
+                statusDiv.style.zIndex = '100';
+                statusDiv.style.textAlign = 'center';
+                statusDiv.style.pointerEvents = 'none';
+                statusDiv.innerHTML = `🛡️ DEFENSE SUCCESS: <span id="defense-counter">0</span> / ${this.totalNeeded}`;
+                document.body.appendChild(statusDiv);
+                
+                // Also create a message panel for feedback
+                const msgDiv = document.createElement('div');
+                msgDiv.id = 'combat-message';
+                msgDiv.style.position = 'fixed';
+                msgDiv.style.bottom = '80px';
+                msgDiv.style.left = '50%';
+                msgDiv.style.transform = 'translateX(-50%)';
+                msgDiv.style.backgroundColor = 'rgba(0,0,0,0.7)';
+                msgDiv.style.color = '#ffffff';
+                msgDiv.style.padding = '10px 20px';
+                msgDiv.style.borderRadius = '20px';
+                msgDiv.style.fontSize = '18px';
+                msgDiv.style.fontWeight = 'bold';
+                msgDiv.style.fontFamily = 'sans-serif';
+                msgDiv.style.textAlign = 'center';
+                msgDiv.style.border = '1px solid #ff6666';
+                msgDiv.style.pointerEvents = 'none';
+                msgDiv.style.zIndex = '100';
+                msgDiv.innerHTML = '🔍 Look at the attacker to defend!';
+                document.body.appendChild(msgDiv);
+            },
+            updateCounterUI: function() {
+                const span = document.getElementById('defense-counter');
+                if (span) span.innerText = this.defenseCount;
+                const msgDiv = document.getElementById('combat-message');
+                if (this.defenseCount === this.totalNeeded) {
+                    msgDiv.innerHTML = '🎉 VICTORY! You mastered the defense! 🎉<br>💪 Stay confident, you are strong! 💪';
+                    msgDiv.style.backgroundColor = 'rgba(0,200,0,0.8)';
+                    msgDiv.style.color = '#fff';
+                    // disable further attacks
+                    if (this.attackerEl && this.attackerEl.components['attacker-behavior']) {
+                        this.attackerEl.components['attacker-behavior'].stopAttacks();
+                    }
+                    // Show celebration particle effect
+                    this.celebrateVictory();
+                }
+            },
+            celebrateVictory: function() {
+                // Simple victory particles
+                const scene = document.querySelector('a-scene');
+                for(let i=0;i<30;i++) {
+                    const particle = document.createElement('a-sphere');
+                    particle.setAttribute('radius', '0.1');
+                    particle.setAttribute('color', '#ffaa44');
+                    particle.setAttribute('position', `${(Math.random() - 0.5)*5} 1 ${(Math.random() - 0.5)*5}`);
+                    particle.setAttribute('animation', `property: position; to: ${(Math.random()-0.5)*8} 3 ${(Math.random()-0.5)*8}; dur: 1000; easing: easeOutQuad`);
+                    particle.setAttribute('animation__fade', `property: scale; to: 0 0 0; dur: 1200; easing: easeOutQuad`);
+                    scene.appendChild(particle);
+                    setTimeout(() => particle.removeEventListener, 1500);
+                }
+                const msg = document.getElementById('combat-message');
+                if(msg) msg.style.animation = 'glowPulse 0.5s infinite';
+                const styleSheet = document.createElement("style");
+                styleSheet.textContent = `@keyframes glowPulse { 0% { text-shadow: 0 0 5px gold; } 100% { text-shadow: 0 0 20px orange; } }`;
+                document.head.appendChild(styleSheet);
+            },
+            showWarning: function(msg) {
+                const msgDiv = document.getElementById('combat-message');
+                if(msgDiv) {
+                    msgDiv.innerHTML = msg;
+                    msgDiv.style.backgroundColor = 'rgba(255,50,50,0.9)';
+                    setTimeout(() => {
+                        if(this.defenseCount < this.totalNeeded)
+                            msgDiv.innerHTML = '🔍 Look at the attacker to defend!';
+                        msgDiv.style.backgroundColor = 'rgba(0,0,0,0.7)';
+                    }, 800);
+                }
+            },
+            onIntersect: function(evt) {
+                if(this.cooldown) return;
+                if(this.defenseCount >= this.totalNeeded) return;
+                const detail = evt.detail;
+                if(detail && detail.intersectedEl && detail.intersectedEl.id === 'attacker') {
+                    // Check if attacker is currently in attack mode
+                    const attackerBehavior = this.attackerEl ? this.attackerEl.components['attacker-behavior'] : null;
+                    if(attackerBehavior && attackerBehavior.isAttacking) {
+                        // SUCCESSFUL DEFENSE!
+                        this.defenseCount++;
+                        this.updateCounterUI();
+                        this.showSuccessEffect();
+                        // Trigger defense reaction on attacker (stagger)
+                        if(attackerBehavior) attackerBehavior.defenseSuccess();
+                        this.cooldown = true;
+                        setTimeout(() => { this.cooldown = false; }, 1000);
+                        // update message
+                        const msgDiv = document.getElementById('combat-message');
+                        if(msgDiv && this.defenseCount < this.totalNeeded) {
+                            msgDiv.innerHTML = `✅ DEFENSE SUCCESSFUL! (${this.defenseCount}/${this.totalNeeded}) ✅`;
+                            msgDiv.style.backgroundColor = 'rgba(0,150,0,0.8)';
+                            setTimeout(() => {
+                                if(this.defenseCount < this.totalNeeded)
+                                    msgDiv.innerHTML = '🔍 Look at the attacker to defend!';
+                                msgDiv.style.backgroundColor = 'rgba(0,0,0,0.7)';
+                            }, 1200);
+                        } else if (this.defenseCount === this.totalNeeded) {
+                            // victory already handled
+                        }
+                    } else {
+                        // Not attacking, but show hint
+                        const msgDiv = document.getElementById('combat-message');
+                        if(msgDiv && this.defenseCount < this.totalNeeded) {
+                            msgDiv.innerHTML = '⚠️ Attacker is idle — Wait for the attack! ⚠️';
+                            setTimeout(() => {
+                                if(this.defenseCount < this.totalNeeded)
+                                    msgDiv.innerHTML = '🔍 Look at the attacker to defend!';
+                            }, 1000);
+                        }
+                    }
+                }
+            },
+            showSuccessEffect: function() {
+                // Visual feedback: create a shield flash effect on camera
+                const flash = document.createElement('a-entity');
+                flash.setAttribute('geometry', 'primitive: sphere; radius: 0.5');
+                flash.setAttribute('material', 'color: #00ffff; opacity: 0.8; transparent: true');
+                flash.setAttribute('position', '0 0 -1');
+                flash.setAttribute('animation', 'property: scale; to: 2 2 2; dur: 200; easing: easeOutQuad');
+                flash.setAttribute('animation__fade', 'property: material.opacity; to: 0; dur: 250');
+                this.cameraEl.appendChild(flash);
+                setTimeout(() => flash.remove(), 300);
+                // play a simple beep-like sound using web audio (optional)
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.frequency.value = 880;
+                gain.gain.value = 0.2;
+                osc.start();
+                gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + 0.3);
+                osc.stop(audioCtx.currentTime + 0.3);
+            },
+            onClear: function() {
+                // gaze left the attacker - no action needed
+            },
+            remove: function() {
+                this.el.removeEventListener('raycaster-intersected', this.onRaycasterIntersected);
+                this.el.removeEventListener('raycaster-intersected-cleared', this.onRaycasterCleared);
+            }
+        });
+        
+        // Attacker behavior: performs random attack animations and cycles idle/attack state
+        AFRAME.registerComponent('attacker-behavior', {
+            schema: {
+                attackIntervalMin: { type: 'number', default: 2500 },
+                attackIntervalMax: { type: 'number', default: 5000 }
+            },
+            init: function() {
+                this.isAttacking = false;
+                this.attackTimer = null;
+                this.idleTimer = null;
+                this.originalScale = this.el.object3D.scale.clone();
+                this.originalPos = this.el.object3D.position.clone();
+                this.active = true;
+                this.startAttackCycle();
+                // Add a subtle floating idle animation
+                this.floatAnimation();
+            },
+            startAttackCycle: function() {
+                if(!this.active) return;
+                const nextAttackDelay = Math.random() * (this.data.attackIntervalMax - this.data.attackIntervalMin) + this.data.attackIntervalMin;
+                this.attackTimer = setTimeout(() => {
+                    this.triggerAttack();
+                }, nextAttackDelay);
+            },
+            triggerAttack: function() {
+                if(!this.active) return;
+                this.isAttacking = true;
+                // Lunge forward animation
+                this.el.setAttribute('animation__lunge', 'property: position; to: 0 0 -0.8; dur: 150; easing: easeOutQuad');
+                this.el.setAttribute('animation__lungeback', 'property: position; to: 0 0 0; dur: 200; delay: 150; easing: easeOutQuad');
+                // Change material color to red to indicate attack
+                this.el.setAttribute('material', 'color: #ff3333; emissive: #440000');
+                // Scale up slightly for intimidation
+                this.el.setAttribute('animation__scaleup', 'property: scale; to: 1.1 1.1 1.1; dur: 100');
+                this.el.setAttribute('animation__scaledown', 'property: scale; to: 1 1 1; dur: 200; delay: 100');
+                
+                // Dispatch event for gaze defender
+                this.el.dispatchEvent(new CustomEvent('attack-ready'));
+                
+                // Attack lasts for 1 second, then cooldown
+                setTimeout(() => {
+                    if(this.active) {
+                        this.isAttacking = false;
+                        // revert color
+                        this.el.setAttribute('material', 'color: #aa2e2e; emissive: #220000');
+                        // start next attack cycle
+                        this.startAttackCycle();
+                    }
+                }, 1000);
+            },
+            defenseSuccess: function() {
+                if(!this.active) return;
+                // Stagger effect: push back and flash white
+                this.el.setAttribute('animation__stagger', 'property: position; to: 0 0 0.4; dur: 100; easing: easeOutQuad');
+                this.el.setAttribute('animation__staggerback', 'property: position; to: 0 0 0; dur: 150; delay: 100');
+                this.el.setAttribute('material', 'color: #dd5555; emissive: #882222');
+                setTimeout(() => {
+                    if(this.active) this.el.setAttribute('material', 'color: #aa2e2e; emissive: #220000');
+                }, 200);
+                // If attack was active, cancel the attack state early to prevent double defense
+                if(this.isAttacking) {
+                    this.isAttacking = false;
+                    // clear any pending reset after defense success, restart cycle soon
+                    clearTimeout(this.attackTimer);
+                    setTimeout(() => {
+                        if(this.active) this.startAttackCycle();
+                    }, 800);
+                }
+            },
+            stopAttacks: function() {
+                this.active = false;
+                if(this.attackTimer) clearTimeout(this.attackTimer);
+                if(this.idleTimer) clearTimeout(this.idleTimer);
+                this.isAttacking = false;
+                this.el.setAttribute('material', 'color: #886666');
+                this.el.setAttribute('animation__defeated', 'property: scale; to: 0.9 0.9 0.9; dur: 400; easing: easeOutBounce');
+            },
+            floatAnimation: function() {
+                if(!this.el.sceneEl) return;
+                const originalY = this.el.object3D.position.y;
+                let up = true;
+                setInterval(() => {
+                    if(!this.active) return;
+                    const newY = up ? originalY + 0.03 : originalY - 0.03;
+                    this.el.setAttribute('animation__float', `property: position; to: 0 ${newY} 0; dur: 400; easing: easeInOutQuad`);
+                    up = !up;
+                }, 800);
+            }
+        });
+        
+        // Helper: create environment with a ground and lighting
+        AFRAME.registerComponent('environment-setup', {
+            init: function() {
+                const scene = this.el;
+                // Add ambient light
+                const ambient = document.createElement('a-light');
+                ambient.setAttribute('type', 'ambient');
+                ambient.setAttribute('color', '#404060');
+                ambient.setAttribute('intensity', '0.6');
+                scene.appendChild(ambient);
+                
+                const directional = document.createElement('a-light');
+                directional.setAttribute('type', 'directional');
+                directional.setAttribute('color', '#ffffff');
+                directional.setAttribute('intensity', '1.2');
+                directional.setAttribute('position', '5 10 3');
+                scene.appendChild(directional);
+                
+                const fillLight = document.createElement('a-light');
+                fillLight.setAttribute('type', 'point');
+                fillLight.setAttribute('color', '#cc88ff');
+                fillLight.setAttribute('intensity', '0.4');
+                fillLight.setAttribute('position', '-2 2 4');
+                scene.appendChild(fillLight);
+                
+                // Add grid helper ground
+                const ground = document.createElement('a-plane');
+                ground.setAttribute('rotation', '-90 0 0');
+                ground.setAttribute('width', '20');
+                ground.setAttribute('height', '20');
+                ground.setAttribute('color', '#2c2c3a');
+                ground.setAttribute('material', 'roughness: 0.8; metalness: 0.1');
+                ground.setAttribute('position', '0 -0.5 0');
+                ground.setAttribute('receive-shadow', 'true');
+                scene.appendChild(ground);
+                
+                // add circular grid helper
+                const grid = document.createElement('a-grid');
+                grid.setAttribute('position', '0 -0.48 0');
+                grid.setAttribute('rotation', '-90 0 0');
+                grid.setAttribute('width', '16');
+                grid.setAttribute('height', '16');
+                grid.setAttribute('color', '#5a5a8a');
+                scene.appendChild(grid);
+            }
+        });
+    </script>
+
+    <a-scene background="color: #111122" vr-mode-ui="enabled: true" device-orientation-permission-ui="enabled: true">
+        <!-- Camera with gaze raycaster (for VR headset or mouse drag look) -->
+        <a-camera id="camera" position="0 1.6 3" look-controls wasd-controls>
+            <a-cursor id="cursor" raycaster="objects: #attacker" material="color: #ff3366; shader: flat; opacity: 0.8"
+                      scale="0.1 0.1 0.1"
+                      animation__click="property: scale; to: 0.08 0.08 0.08; dur: 100; easing: easeOutQuad; dir: alternate">
+            </a-cursor>
+            <!-- Attach gaze-defender component to camera -->
+            <a-entity gaze-defender="targetSelector: #attacker"></a-entity>
+        </a-camera>
+        
+        <!-- Attacker entity (realistic humanoid shape with training gear) -->
+        <a-entity id="attacker" position="0 0 -2.5" rotation="0 180 0" attacker-behavior>
+            <!-- Body: cylinder -->
+            <a-cylinder radius="0.4" height="1.2" color="#aa2e2e" position="0 0.6 0" material="roughness: 0.4"></a-cylinder>
+            <!-- Head -->
+            <a-sphere radius="0.35" color="#dd8866" position="0 1.25 0" material="roughness: 0.2"></a-sphere>
+            <!-- Eyes: aggressive looking -->
+            <a-sphere radius="0.08" color="#ffffff" position="-0.12 1.35 0.32"></a-sphere>
+            <a-sphere radius="0.08" color="#ffffff" position="0.12 1.35 0.32"></a-sphere>
+            <a-sphere radius="0.05" color="#000000" position="-0.12 1.35 0.38"></a-sphere>
+            <a-sphere radius="0.05" color="#000000" position="0.12 1.35 0.38"></a-sphere>
+            <!-- Angry eyebrows -->
+            <a-box width="0.2" height="0.05" depth="0.05" color="#442222" position="-0.12 1.42 0.35" rotation="0 0 15"></a-box>
+            <a-box width="0.2" height="0.05" depth="0.05" color="#442222" position="0.12 1.42 0.35" rotation="0 0 -15"></a-box>
+            <!-- Mask/bandana: training fighter -->
+            <a-box width="0.6" height="0.1" depth="0.05" color="#cc3333" position="0 1.28 0.32"></a-box>
+            <!-- Arms: simple cylinders -->
+            <a-cylinder radius="0.1" height="0.7" color="#aa5544" position="-0.5 0.85 0" rotation="0 0 25"></a-cylinder>
+            <a-cylinder radius="0.1" height="0.7" color="#aa5544" position="0.5 0.85 0" rotation="0 0 -25"></a-cylinder>
+            <!-- Fists -->
+            <a-sphere radius="0.12" color="#cc8866" position="-0.75 0.6 0"></a-sphere>
+            <a-sphere radius="0.12" color="#cc8866" position="0.75 0.6 0"></a-sphere>
+            <!-- Warning particle effect around attacker when idle but threatening -->
+            <a-entity particle-system="preset: dust; color: #ff6644; particleCount: 30; velocity: 0 0.2 0; duration: 2" position="0 1 0"></a-entity>
+            <!-- Text label hovering over attacker: "THREAT" -->
+            <a-text value="⚠️ THREAT ⚠️" color="#ff4444" align="center" position="0 1.9 0" scale="0.5 0.5 0.5" 
+                    width="3" side="double"></a-text>
+        </a-entity>
+        
+        <!-- Training environment: dojo style rings and motivational signs -->
+        <a-entity environment-setup></a-entity>
+        
+        <!-- Decorative pillars and signs -->
+        <a-cylinder radius="0.2" height="2" color="#886e4e" position="-3 -0.2 -2"></a-cylinder>
+        <a-cylinder radius="0.2" height="2" color="#886e4e" position="3 -0.2 -2"></a-cylinder>
+        <a-plane width="2.5" height="1.2" color="#222233" position="-3 0.8 -1.5" rotation="0 30 0"></a-plane>
+        <a-text value="💪 STAY STRONG 💪" color="#ffaa88" align="center" position="-3 0.9 -1.4" rotation="0 30 0" scale="0.4 0.4 0.4" width="4"></a-text>
+        <a-plane width="2.5" height="1.2" color="#222233" position="3 0.8 -1.5" rotation="0 -30 0"></a-plane>
+        <a-text value="⚡ SELF DEFENSE ⚡" color="#ffaa88" align="center" position="3 0.9 -1.4" rotation="0 -30 0" scale="0.4 0.4 0.4" width="4"></a-text>
+        
+        <!-- Floating motivational orbs for positive energy -->
+        <a-sphere radius="0.2" color="#ff6699" position="-1 1.2 -1" animation="property: position; to: -1 1.6 -1; dur: 1500; easing: easeInOutQuad; dir: alternate; loop: true"></a-sphere>
+        <a-sphere radius="0.2" color="#66ccff" position="1 1.2 -1.2" animation="property: position; to: 1 1.7 -1.2; dur: 1700; easing: easeInOutQuad; dir: alternate; loop: true"></a-sphere>
+        
+        <!-- subtle background ambiance ring -->
+        <a-torus radius="2.5" radius-tubular="0.05" color="#88aaff" rotation="-90 0 0" position="0 -0.3 -3" opacity="0.4" transparent="true"></a-torus>
+        
+        <!-- Instructions in VR space -->
+        <a-text value="👀 LOOK AT ATTACKER 👀" color="#ffffff" align="center" position="0 2.2 -1.8" scale="0.5 0.5 0.5" width="3" background="true" background-color="rgba(0,0,0,0.6)"></a-text>
+        <a-text value="DEFEND BY GAZING DURING ATTACK" color="#ddddff" align="center" position="0 1.8 -1.8" scale="0.4 0.4 0.4" width="3"></a-text>
+    </a-scene>
+</body>
+</html>
